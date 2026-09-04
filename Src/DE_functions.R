@@ -1,7 +1,7 @@
 # prepare the working environment -------------------------------------------------------------
 
 ## load the libraries -------------------------------------------------------------
-
+library(biomaRt)
 
 
 # save the figures --------------------------------------------------------
@@ -82,6 +82,56 @@ create_dir <- function(path){
   
   # return the path
   return(path)
+}
+
+
+# get human gene annotation for orthology with mouse ----------------------
+
+##### get human gene annotation for orthology with mouse, code provided by Julien Roux, must be updated for the host
+#
+#####
+getHumanOrthologous <- function(){
+  
+  # load the ensembl gene information
+  ensembl <- useMart("ENSEMBL_MART_ENSEMBL", dataset="hsapiens_gene_ensembl", host = "https://may2024.archive.ensembl.org") # replace sept2019.archive.ensembl.org
+  orthology <- getBM(attributes=c("ensembl_gene_id",
+                                  "external_gene_name",
+                                  "mmusculus_homolog_associated_gene_name",
+                                  "mmusculus_homolog_ensembl_gene",
+                                  "mmusculus_homolog_orthology_type",
+                                  "mmusculus_homolog_subtype",
+                                  "mmusculus_homolog_orthology_confidence"),
+                     mart = ensembl)
+  
+  
+  # Some filtering to keep only 1-to-1 orthologs
+  orthology1to1 <- orthology[orthology$mmusculus_homolog_ensembl_gene != "",]
+  orthology1to1 <- orthology1to1[orthology1to1$mmusculus_homolog_orthology_type %in% c("ortholog_one2one"),]
+  
+  
+  ## Filter on taxonomic level. We could be more stringent here but would lose some orthologs identified as "dubious duplications"
+  orthology1to1 <- orthology1to1[orthology1to1$mmusculus_homolog_subtype %in% c("Boreoeutheria", "Eutheria", "Euarchontoglires", "Theria", "Amniota"), ]
+  row.names(orthology1to1) <- orthology1to1$ensembl_gene_id
+  
+  return(orthology1to1)
+  
+}
+
+# get mouse gene annotations ----------------------
+
+##### get human gene annotation for orthology with mouse, code provided by Julien Roux, must be updated for the host
+#
+#####
+getMouseGene <- function(){
+  
+  # load the ensembl gene information
+  mart <- useMart(biomart = "ensembl", dataset = "mmusculus_gene_ensembl")
+  
+  # list all genes
+  genes_mm <- getBM(attributes = c("ensembl_gene_id", "entrezgene_id", "external_gene_name", "description", "transcript_length"), 
+                    mart = mart)
+  
+  return(genes_mm)
 }
 
 

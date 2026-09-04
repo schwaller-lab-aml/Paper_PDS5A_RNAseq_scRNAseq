@@ -10,6 +10,8 @@
 
 ## load the functions -----------------------------------------------------
 
+source("Src/DE_functions.R")
+
 # load the orthologous mouse gene found in human database based on Ensembl
 ortho_mouse_human <- getHumanOrthologous()
 
