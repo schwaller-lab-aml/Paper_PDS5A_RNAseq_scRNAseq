@@ -16,10 +16,33 @@ library(fgsea)
 library(DOSE)
 library(qvalue)
 library(enrichit)
+library(edgeR)
+library(tidyverse)
+library(ggrepel)
+
 
 
 ## load the functions -----------------------------------------------------
 source("Src/DE_functions.R")
+
+# update the annotation name
+update_AnnotationName <- function(annot){
+  if(grepl("GMP", annot)){
+    annot_name = gsub(pattern = "GMPgranulocytesprog", replacement = "GMP-Gran", annot)
+    annot_name = gsub(pattern = "GMPmonocytesprog", replacement = "GMP-Mono", annot_name)  
+  } else {
+    annot_name = gsub(pattern = "^granu", replacement = "Gran-", annot)
+    annot_name = gsub(pattern = "^mono", replacement = "Mono-", annot_name)
+    annot_name = gsub(pattern = "MPPStemcell", replacement = "HSC/MPP", annot_name)
+    annot_name = gsub(pattern = "TNK", replacement = "T/NK", annot_name)
+    annot_name = gsub(pattern = "preproB", replacement = "pre-/proB", annot_name)
+    
+    
+  }
+  
+  return(annot_name)  
+}
+
 
 
 ## prepare the object -----------------------------------------------------
@@ -292,6 +315,300 @@ for(comp in names(fits)){
   
   # starting message
   message(paste0(date(), "; finish the GSEA for the comparison ", comp))
+  
+  
+}
+
+
+# figure 1I,J,M,N, Suppl 1N-Q -----------------------------------------------------
+
+# create a customized volcanoplots function based on getVocanoplot coming from the DE_functions.R
+getVolcanoplot_paper <-  function(dgeobject, FC = NULL, FDR_cutoff= 0.05, genes = NULL, 
+                                  addGenes = T, setAxis = F, nbGenes = NULL,
+                                  yaxis = NULL, xaxis = NULL, title = NULL){
+  #### check the parameters
+  
+  # check dgeobject
+  if(is.data.frame(dgeobject)){
+    dge_DEG <- dgeobject
+  } else if(class(dgeobject) == "DGELRT"){
+    dge_DEG <- as.data.frame(topTags(dgeobject, n = nrow(dgeobject)))
+  } else stop("dgeobject is not a dataframe or a DGELRT object (see EdgeR package documentation for more details")
+  
+  # check FDR
+  if(!is.numeric(dge_DEG$FDR)) stop("FDR must be numeric")
+  
+  # check genes
+  if(!is.logical(addGenes)) stop("addGenes must be boolean")
+  if(addGenes & (!is.null(genes))){
+    if(is.character(genes)){
+      if(!is.vector(genes)) stop("genes must be a vector")
+    } else stop("genes must contain character")
+  }
+  
+  # check setAxis
+  if(!is.logical(setAxis)) stop("setAxis must be boolean")
+  
+  # check the nbGenes
+  if(addGenes & (!is.null(nbGenes))){
+    if(!is.numeric(nbGenes)) stop("nbGenes must be numeric")
+  }
+  
+  # check the y-axis
+  if((!is.numeric(yaxis)) & (!is.null(yaxis))){
+    stop("y-axis is not a numerical values!")
+  } else if((is.numeric(yaxis)) & (!is.null(yaxis))){
+    if(length(yaxis) != 2){
+      stop("yaxis must be a vector of length 2.")
+    }
+  }
+  
+  # add the colors
+  dge_DEG$color <- "gray60"
+  dge_DEG$color[(dge_DEG$FDR <= FDR_cutoff) & (dge_DEG$logFC <= 0)] <- "darkblue"
+  dge_DEG$color[(dge_DEG$FDR <= FDR_cutoff) & (dge_DEG$logFC >= 0)] <- "red"
+  
+  # count the DEG
+  list_count_DEG <- list("Up" = nrow(filter(dge_DEG, color == "red")),
+                         "Down" = nrow(filter(dge_DEG, color == "darkblue")))
+  
+  
+  # select genes to display
+  if(addGenes){
+    
+    # select the genes
+    if(is.null(genes)){
+      all_genes <- dge_DEG$SYMBOL[dge_DEG$FDR <= FDR_cutoff]  
+    }
+    
+    # select genes according to the count
+    if(!is.null(nbGenes)){
+      
+      # select the dataframe according to the FDR
+      tmp_data <- dge_DEG[dge_DEG$FDR <= FDR_cutoff,]  
+      
+      # select the ordered genes
+      tmp_genes <- tmp_data$SYMBOL[order(tmp_data$FDR)]
+      
+      # remove genes already selected
+      if(!is.null(genes)) tmp_genes <- tmp_genes[!(tmp_genes %in% genes)]
+      
+      # select the genes according to the nbGenes
+      if(nbGenes < length(tmp_genes)){
+        tmp_genes <- head(tmp_genes, n= nbGenes)
+      }
+      
+      # concatenate the genes
+      if(!is.null(genes)){
+        genes <- c(genes, tmp_genes)
+      } else genes <- tmp_genes
+    } else if(is.null(genes)) genes <- all_genes
+  }
+  
+  volcano <- ggplot(dge_DEG, aes(x=logFC, y=-log10(FDR), color=color)) + 
+    theme_bw() + geom_point(alpha=0.5, color=dge_DEG$color, size = 3) + 
+    geom_hline(yintercept = -log10(FDR_cutoff)) + 
+    #geom_text(x = xaxis[1], y = yaxis[2], label= paste0("# down = ", list_count_DEG$Down), color = "darkblue", hjust = 0, size = 8) +
+    #geom_text(x = xaxis[2], y = yaxis[2], label= paste0("# up = ", list_count_DEG$Up), color = "red", hjust = 1, size = 8) +
+    annotate(geom = "text", x = xaxis[1], y = yaxis[2], label= paste0("# down = ", list_count_DEG$Down), color = "darkblue", hjust = 0, size = 8) +
+    annotate(geom = "text", x = xaxis[2], y = yaxis[2], label= paste0("# up = ", list_count_DEG$Up), color = "red", hjust = 1, size = 8) +
+    theme(plot.title = element_text(hjust = 0.5, size = 30),
+          axis.title = element_text(size = 22, colour = "black"),
+          axis.text = element_text(size = 20, colour = "black"),
+          panel.grid.minor = element_blank(),
+          panel.grid.major = element_blank(),
+          panel.border = element_rect(colour = "black", linewidth = 1)) +
+    xlab("log2 (FC)") + ylab("-log10 (FDR)") +
+    geom_vline(xintercept = 0) 
+  
+  # add genes  
+  # select significant genes
+  genes <- intersect(dge_DEG$SYMBOL[dge_DEG$FDR <= FDR_cutoff], genes)
+  if(addGenes){
+    volcano <- volcano +
+      geom_label_repel(data=subset(dge_DEG[dge_DEG$SYMBOL %in% genes,]), 
+                       color="black", aes(label=SYMBOL), size =8) #,min.segment.length = Inf)
+  } 
+  
+  
+  # set the x-axis
+  if(setAxis){
+    
+    # get the max values
+    max_x <- ceiling(max(na.omit(abs(dge_DEG$logFC))))
+    volcano <- volcano + xlim(-max_x, max_x)
+  }
+  if(!is.null(xaxis)){
+    volcano <- volcano + xlim(xaxis)
+  }
+  #volcano <- volcano + ggtitle(title)
+  
+  # set the y-axis
+  if(!is.null(yaxis)){
+    volcano <- volcano + ylim(yaxis)
+  }
+  
+  # add the title
+  if(!is.null(title)){
+    volcano <- volcano + ggtitle(title)
+  }
+  
+  # return the plot
+  return(volcano)
+}
+
+##### function to convert a fit object to a dataframe
+# fit, fit object, object created by edgeR package
+# FDR, numeric value, indicate the cut-off to use for the FDR (NULL by defaults)
+# tibble, boolean value, indicate if the dataframe must be converted as tibble object
+#### return the dataframe
+getFit2DT <- function(fit, FDR = NULL, tibble = F){
+  
+  # create the dataframe
+  if(is.null(FDR)){
+    tmp_table <- as.data.frame(topTags(fit, n=nrow(fit)))
+  } else {
+    if(!is.numeric(FDR)){
+      stop("FDR must be numeric!")
+    } else {
+      tmp_table <- as.data.frame(topTags(fit, n=nrow(fit), p.value = FDR))
+    }
+  }
+  
+  # convert as tibble
+  tmp_table <- as_tibble(tmp_table)
+  
+  # return the dataframe
+  return(tmp_table)
+  
+}
+
+# create the master list for the Crispr-cas9 experiments
+master_list_Gene_volc <- c("Hoxa9", "Meis1", "Pbx3", "Flt3", "Myc", "Pds5a", "iKMT2A-MLLT3")
+master_list_Crispr_woNipbl <- c("Baz1a", "Cd300lb", "Cd37", "Cd63", "Chd9", "Cnbp", "Dgkg",
+                                "Dsp", "Epha7", "Erlin1",  "Esco2", "Fgr", "Gas7", "Gfi1",
+                                "Hipk3", "Hoxa9", "Hpgd", "Igf2bp3", "Inppl1",  
+                                "Meis1", "Nrg4", "Nxt2", "Olfm4", "Pbx3", "Pde3b",
+                                "Pds5a", "Pecam1", "Rev1", "Rnf220", "Sgk3", "Sh3kbp1", 
+                                "Slc38a1", "Tln1","Tm7sf3", "Tsc22d2", "Vcam1", "iKMT2A-MLLT3") # remove Itgam?
+
+
+# find the limit for the volcanoplots
+xmax <- 0 
+ymax <- 0 
+for(name in names(fits)[grep(pattern = "D60", names(fits))]){
+  
+  #  select the table
+  tmp_table <- getFit2DT(fits[[name]])
+  
+  # check the xmax 
+  if(xmax < max(abs(tmp_table$logFC))){
+    xmax = max(abs(tmp_table$logFC))
+  }
+  if(ymax < max(-log10(tmp_table$FDR))){
+    ymax = max(-log10(tmp_table$FDR))
+  }
+  
+}
+
+# create the output directory
+dir_volcanoplot <- create_dir(path = "Plot/Volcanoplot")
+
+# create the volcanoplots
+for(name in names(fits)[grep(pattern = "D60", names(fits))]){
+  
+  # print starting message
+  print(paste0(date(), "; start to create the volcanoplot for ", name))
+  
+  # print starting message
+  print(paste0(date(), "; start to create the volcanoplot of new list genes for ", name))
+  
+  # create the title
+  new_title <- paste(unlist(strsplit(name, split = "\\.")), collapse = " ")
+  new_title = gsub(pattern = " D", " (Day ", new_title)
+  new_title = paste0(new_title, ")")
+  new_title = update_AnnotationName(annot = new_title)
+  
+  # update the MLL-AF) to iKMT2A-MLLT3
+  dt = fits[[name]]
+  dt$genes$SYMBOL[grep(pattern = "MLL-AF9", dt$genes$GENEID)] = "iKMT2A-MLLT3"
+  
+  # get the volcanoplot
+  tmp_volcano <- getVolcanoplot_paper(dt, setAxis = F, 
+                                      yaxis = c(0, ymax), xaxis = c(-xmax, xmax), 
+                                      FDR_cutoff = 0.1, genes = c(as.vector(master_list_Gene_volc)),
+                                      title = new_title)
+  
+  #tmp_volcano 
+  
+  # replace the name for the file name
+  filename <- gsub(pattern = "\\.", replacement = "_", name)
+  
+  # print the volcanoplot
+  saveFigures(fileName = paste0("volcanoplot_FDR0.1_newListGenes_", filename), ggplot = tmp_volcano, 
+              dirPlot = dir_volcanoplot, A4 = F)
+  
+  # print ending message
+  print(paste0(date(), "; the volcanoplot for ", name, " was saved!"))
+  
+  
+}
+
+
+
+# find the limit for the volcanoplots
+xmax <- 0 
+ymax <- 0 
+for(name in names(fits)[grep(pattern = "D10", names(fits))]){
+  
+  #  select the table
+  tmp_table <- getFit2DT(fits[[name]])
+  
+  # check the xmax 
+  if(xmax < max(abs(tmp_table$logFC))){
+    xmax = max(abs(tmp_table$logFC))
+  }
+  if(ymax < max(-log10(tmp_table$FDR))){
+    ymax = max(-log10(tmp_table$FDR))
+  }
+  
+}
+
+
+# create the volcanoplots
+for(name in names(fits)[grep(pattern = "D10", names(fits))]){
+  
+  # print starting message
+  print(paste0(date(), "; start to create the volcanoplot for ", name))
+  
+  # print starting message
+  print(paste0(date(), "; start to create the volcanoplot of new list genes for ", name))
+  
+  # create the title
+  new_title <- paste(unlist(strsplit(name, split = "\\.")), collapse = " ")
+  new_title = gsub(pattern = " D", " (Day ", new_title)
+  new_title = paste0(new_title, ")")
+  new_title = update_AnnotationName(annot = new_title)
+  
+  # update the MLL-AF) to iKMT2A-MLLT3
+  dt = fits[[name]]
+  dt$genes$SYMBOL[grep(pattern = "MLL-AF9", dt$genes$GENEID)] = "iKMT2A-MLLT3"
+  
+  # get the volcanoplot
+  tmp_volcano <- getVolcanoplot_paper(dt, setAxis = F, 
+                                      yaxis = c(0, ymax), xaxis = c(-xmax, xmax), 
+                                      FDR_cutoff = 0.1, genes = c(as.vector(master_list_Gene_volc)),
+                                      title = new_title)
+  
+  # replace the name for the file name
+  filename <- gsub(pattern = "\\.", replacement = "_", name)
+  
+  # print the volcanoplot
+  saveFigures(fileName = paste0("volcanoplot_FDR0.1_newListGenes_", filename), ggplot = tmp_volcano, 
+              dirPlot = dir_volcanoplot, A4 = F)
+  
+  # print ending message
+  print(paste0(date(), "; the volcanoplot for ", name, " was saved!"))
   
   
 }
