@@ -19,6 +19,8 @@ library(enrichit)
 library(edgeR)
 library(tidyverse)
 library(ggrepel)
+library(UpSetR)
+
 
 
 
@@ -117,7 +119,7 @@ saveFigures(fileName = "figure_1E", ggplot = plot, dirPlot = out_finalFigure)
 
 
 
-# figure 1G -----------------------------------------------------
+# figure 1G et suppl. figure 1L -----------------------------------------------------
 # see with Menghan
 
 
@@ -612,4 +614,135 @@ for(name in names(fits)[grep(pattern = "D10", names(fits))]){
   
   
 }
+
+
+
+# figure 1K and O -----------------------------------------------------
+
+
+# create the output directory
+dir_upset <- create_dir(path = file.path(out_finalFigure, "Upset_plot"))
+
+# create the list to save the tables
+list_dt <- NULL
+
+# save the results in the list
+for(name in names(fits)){
+  
+  # save the dataframe 
+  dt <- as.data.frame(topTags(fits[[name]],
+                              p.value = 0.1, 
+                              n = nrow(fits[[name]])))
+  
+  # add the table in the list
+  list_dt <- c(list_dt, list(dt))
+  
+}
+names(list_dt) = names(fits)
+
+# count the DEG per cluster
+dt_counts_DEG <- data.frame("comparison" = names(list_dt),
+                            "cluster" = sapply(names(list_dt), function(x) strsplit(x, split = ".", fixed = T)[[1]][1]),
+                            "day" = sapply(names(list_dt), function(x) strsplit(x, split = ".", fixed = T)[[1]][2]))
+dt_counts_DEG$"# DEG" = unlist(lapply(list_dt, function(x)nrow(x)))
+
+# get the clusters
+sel_annotation <- names(list_dt)[grep(pattern = "GMP", names(list_dt))]
+sel_annotation <- c(sel_annotation, names(list_dt)[grep(pattern = "granu[1,2]", names(list_dt))])
+sel_annotation <- c(sel_annotation, names(list_dt)[grep(pattern = "mono1", names(list_dt))])
+
+# select the list dt for the upset
+upset_list_dt <- list_dt[sel_annotation]
+
+# select all genes names at D60
+gene_names <- unique(unlist(lapply(upset_list_dt, function(x)rownames(x))))
+
+
+# initialize the dataframe for the upset plot
+mat_upset <- matrix(F, nrow = length(gene_names), ncol = length(sel_annotation), dimnames = list(gene_names, sel_annotation))
+dt_upset <- cbind("Genes" = rownames(mat_upset), as.data.frame(mat_upset))
+
+
+# create the loop for the D10
+for(annot in colnames(dt_upset)[-1]){
+  
+  dt_upset[, annot] = dt_upset$Genes %in% rownames(upset_list_dt[[annot]])
+  
+}
+
+# change the boolean to numeric values
+dt_upset[, -1] <- apply(dt_upset[, -1], MARGIN = 2, as.numeric)
+
+# update the annotations
+colnames(dt_upset) <- gsub(pattern = "GMPgranulocytesprog\\.", replacement = "GMP Gran-restr.", colnames(dt_upset))
+colnames(dt_upset) <- gsub(pattern = "GMPmonocytesprog\\.", replacement = "GMP Mono-restr.", colnames(dt_upset))
+colnames(dt_upset) <- gsub(pattern = "granu", replacement = "Gran-", colnames(dt_upset))
+colnames(dt_upset) <- gsub(pattern = "mono", replacement = "Mono-", colnames(dt_upset))
+
+
+# Save the upset plot figures
+for(day in c("D10", "D60")){
+  
+  # do the plot for the upset for the D10
+  upset_plot <- upset(dt_upset, sets = colnames(dt_upset)[grep(pattern = day, colnames(dt_upset))],
+                      order.by = "freq", text.scale = 4, set_size.show = F, 
+                      nintersects = 14, show.numbers = F)
+  
+  # save the figure in the files
+  saveFigures(fileName = paste0("Upset_plot_common2_", day), ggplot = upset_plot,
+              dirPlot = dir_upset, A4 = T)
+  
+}
+
+
+
+## create the upset plot for the count of DEG -----------------------------
+
+
+# get the clusters
+sel_annotation <- names(list_dt)[grep(pattern = "granu", names(list_dt))]
+sel_annotation <- c(sel_annotation, names(list_dt)[grep(pattern = "mono", names(list_dt))])
+#sel_annotation <- c(sel_annotation, names(list_dt)[grep(pattern = "mono", names(list_dt))])
+
+# select the list dt for the upset
+upset_list_dt <- list_dt[sel_annotation]
+
+# select all genes names at D60
+gene_names <- unique(unlist(lapply(upset_list_dt, function(x)rownames(x))))
+
+
+# initialize the dataframe for the upset plot
+mat_upset <- matrix(F, nrow = length(gene_names), ncol = length(sel_annotation), dimnames = list(gene_names, sel_annotation))
+dt_upset <- cbind("Genes" = rownames(mat_upset), as.data.frame(mat_upset))
+
+
+# create the loop for the D10
+for(annot in colnames(dt_upset)[-1]){
+  
+  dt_upset[, annot] = dt_upset$Genes %in% rownames(upset_list_dt[[annot]])
+  
+}
+
+# add the comparison between D10 and D60
+dt_upset$"GMPgranulocytesprog.D10&GMPgranulocytesprog.D60" = dt_upset$GMPgranulocytesprog.D10 & dt_upset$GMPgranulocytesprog.D60 
+dt_upset$"granu1.D10&granu1.D60" = dt_upset$granu1.D10 & dt_upset$granu1.D60
+dt_upset$"granu2.D10&granu2.D60" = dt_upset$granu2.D10 & dt_upset$granu2.D60
+dt_upset$"granu3.D10&granu3.D60" = dt_upset$granu3.D10 & dt_upset$granu3.D60
+dt_upset$"granu4.D10&granu4.D60" = dt_upset$granu4.D10 & dt_upset$granu4.D60
+dt_upset$"GMPmonocytesprog.D10&GMPmonocytesprog.D60" = dt_upset$GMPmonocytesprog.D10 & dt_upset$GMPmonocytesprog.D60 
+dt_upset$"mono1.D10&mono1.D60" = dt_upset$mono1.D10 & dt_upset$mono1.D60
+dt_upset$"mono2.D10&mono2.D60" = dt_upset$mono2.D10 & dt_upset$mono2.D60
+
+# change the boolean to numeric values
+dt_upset[, -1] <- apply(dt_upset[, -1], MARGIN = 2, as.numeric)
+
+# calculate the colsums
+input <- colSums(dt_upset[, -1])
+
+# create the upsetplot
+upset_plot <- upset(fromExpression(input), nsets = length(input), text.scale = 1.2)
+
+# save the figure in the files
+saveFigures(fileName = "Upset_plot_common_all", ggplot = upset_plot,
+            dirPlot = dir_upset, A4 = T)
 
