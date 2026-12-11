@@ -20,6 +20,9 @@ library(edgeR)
 library(tidyverse)
 library(ggrepel)
 library(UpSetR)
+library(KEGGREST)
+library(openxlsx)
+library(readxl)
 
 
 
@@ -128,10 +131,6 @@ saveFigures(fileName = "figure_1E", ggplot = plot, dirPlot = out_finalFigure)
 # figure 1H -----------------------------------------------------
 # see with Menghan
 # --> final_figure_Fede_paper.R, line 2854
-
-# load the metatable
-metatable <- readRDS(file = "Output/Metatable/metatable_FDR0.1.rds")
-
 
 
 # create the GSEAresult object from fgsea result 
@@ -317,9 +316,9 @@ for(comp in names(fits)){
   
   # starting message
   message(paste0(date(), "; finish the GSEA for the comparison ", comp))
-  
-  
+
 }
+
 
 
 # figure 1I,J,M,N, Suppl 1N-Q -----------------------------------------------------
@@ -616,7 +615,6 @@ for(name in names(fits)[grep(pattern = "D10", names(fits))]){
 }
 
 
-
 # figure 1K and O -----------------------------------------------------
 
 
@@ -696,53 +694,413 @@ for(day in c("D10", "D60")){
 
 
 
-## create the upset plot for the count of DEG -----------------------------
 
 
-# get the clusters
-sel_annotation <- names(list_dt)[grep(pattern = "granu", names(list_dt))]
-sel_annotation <- c(sel_annotation, names(list_dt)[grep(pattern = "mono", names(list_dt))])
-#sel_annotation <- c(sel_annotation, names(list_dt)[grep(pattern = "mono", names(list_dt))])
 
-# select the list dt for the upset
-upset_list_dt <- list_dt[sel_annotation]
+# figure 1L and P -----------------------------------------------------
 
-# select all genes names at D60
-gene_names <- unique(unlist(lapply(upset_list_dt, function(x)rownames(x))))
+## do the GSEA -----------------------------------------------------
 
+# find genes information
+mart <- biomaRt::useMart(biomart = "ENSEMBL_MART_ENSEMBL",
+                         dataset = "mmusculus_gene_ensembl")
 
-# initialize the dataframe for the upset plot
-mat_upset <- matrix(F, nrow = length(gene_names), ncol = length(sel_annotation), dimnames = list(gene_names, sel_annotation))
-dt_upset <- cbind("Genes" = rownames(mat_upset), as.data.frame(mat_upset))
+# create the directory for the pathway analysis plots
+GSEA <- create_dir(path = "Output/Pathway")
 
-
-# create the loop for the D10
-for(annot in colnames(dt_upset)[-1]){
+# create the pathway analysis
+for(name in names(fits)){ # to update here 
   
-  dt_upset[, annot] = dt_upset$Genes %in% rownames(upset_list_dt[[annot]])
+  # prepare the dge_samples_name object
+  dge_samples_name = fits[[name]]
+  
+  # perform the GSEA analysis
+  # perform the enrichment analysis
+  print(paste0(date(), ": start GSEA for ", name))
+  
+  # prepare the output directory
+  tmp_dir <- create_dir(file.path(GSEA, "GSEA", name))
+  
+  if(!is.null(dge_samples_name)){
+    if(nrow(dge_samples_name) > 0){
+      
+      # perform the GO analysis
+      GSEA_GO(fit = dge_samples_name, path = tmp_dir, filename = paste0(name, "GSEA_GO.xlsx"))
+      
+      # perform the KEGG analysis
+      GSEA_KEGG(fit = dge_samples_name, path = tmp_dir, filename = paste0(name, "GSEA_KEGG.xlsx"))
+      
+      # perform the Msig analysis
+      GSEA_hallmark(fit = dge_samples_name, path = tmp_dir, 
+                    filename =  paste0(name, "GSEA_Msig.xlsx"), list_dbs = list_dbs)
+    }
+  } 
+  print(paste0(date(), ": end GSEA for ", name))
   
 }
 
-# add the comparison between D10 and D60
-dt_upset$"GMPgranulocytesprog.D10&GMPgranulocytesprog.D60" = dt_upset$GMPgranulocytesprog.D10 & dt_upset$GMPgranulocytesprog.D60 
-dt_upset$"granu1.D10&granu1.D60" = dt_upset$granu1.D10 & dt_upset$granu1.D60
-dt_upset$"granu2.D10&granu2.D60" = dt_upset$granu2.D10 & dt_upset$granu2.D60
-dt_upset$"granu3.D10&granu3.D60" = dt_upset$granu3.D10 & dt_upset$granu3.D60
-dt_upset$"granu4.D10&granu4.D60" = dt_upset$granu4.D10 & dt_upset$granu4.D60
-dt_upset$"GMPmonocytesprog.D10&GMPmonocytesprog.D60" = dt_upset$GMPmonocytesprog.D10 & dt_upset$GMPmonocytesprog.D60 
-dt_upset$"mono1.D10&mono1.D60" = dt_upset$mono1.D10 & dt_upset$mono1.D60
-dt_upset$"mono2.D10&mono2.D60" = dt_upset$mono2.D10 & dt_upset$mono2.D60
 
-# change the boolean to numeric values
-dt_upset[, -1] <- apply(dt_upset[, -1], MARGIN = 2, as.numeric)
 
-# calculate the colsums
-input <- colSums(dt_upset[, -1])
+## create the excel files -----------------------------------------------------
 
-# create the upsetplot
-upset_plot <- upset(fromExpression(input), nsets = length(input), text.scale = 1.2)
+### do for the Msig database --------------------------------------------------- 
 
-# save the figure in the files
-saveFigures(fileName = "Upset_plot_common_all", ggplot = upset_plot,
-            dirPlot = dir_upset, A4 = T)
+# initialize matrix
+setMat <- function(pathways, fits){
+  
+  # create the matrix (val by default 0, F initially)
+  mat <- matrix(0, nrow = length(pathways), ncol = length(names(fits)), 
+                dimnames = list("pathways" = pathways, "comp" = names(fits)))
+  
+  # get the matrix object
+  return(mat)
+  
+}
 
+
+# get data.frame from matrix --> update
+getMat2DT <- function(mat, asBoolean = F){
+  
+  # create the temporary matrix
+  if(asBoolean){
+    tmp_mat <- apply(mat, 2, as.logical)
+    rownames(tmp_mat) <- rownames(mat)
+    tmp_mat <- tmp_mat[apply(tmp_mat, 1, any),]  
+  } else {
+    tmp_mat <- mat[apply(mat, 1, any),]  
+  }
+  
+  # create the dataframe 
+  tmp_dt <- cbind("pathways" = rownames(tmp_mat), 
+                  as.data.frame(tmp_mat))
+  # tmp_dt <- cbind(tmp_dt, "total" = rowSums(tmp_dt[, -1]))
+  tmp_dt <- cbind(tmp_dt, "total" = rowSums(tmp_dt[, -1] != 0))
+  
+  # reorder according to the total
+  tmp_dt = tmp_dt[sort.int(tmp_dt$total, decreasing = T, index.return = T)$ix, ]
+  
+  # remove duplicates
+  tmp_dt = unique(tmp_dt)
+  
+  # return the dataframe
+  return(tmp_dt)
+}
+
+
+# intern function to save in excel file
+saveCustomExcel <- function(list_allPath, filename, outputDir, boolean = F){
+  
+  # create and write workbook
+  wb <- openxlsx::createWorkbook()
+  
+  # create style
+  trueStyle <- createStyle(fontColour = "green4", bgFill = "#B3E2CD")
+  downStyle <- createStyle(fontColour = "blue", bgFill = "#29B5E6")
+  upStyle <- createStyle(fontColour = "darkred", bgFill = "#fc7f7f")
+  
+  # create style, in this case bold header
+  header_st <- createStyle(textDecoration = "Bold")
+  
+  ## save the tables
+  for(table in names(list_allPath)){
+    
+    print(table)
+    
+    ## create the sheet for the Up-Up DEGs
+    sheet = table
+    addWorksheet(wb, sheet)
+    
+    # write the data in the excel file
+    writeData(wb, sheet = sheet, x = list_allPath[[table]], headerStyle = header_st)
+    
+    
+    # save conditional formatting
+    if(boolean){
+      conditionalFormatting(wb, 
+                            sheet = sheet, 
+                            cols = 2:(ncol(list_allPath[[table]])-1),
+                            rows = 2:(nrow(list_allPath[[table]])+1),
+                            type = "contains",
+                            rule = "TRUE", 
+                            style = trueStyle)
+    } else {
+      conditionalFormatting(wb, 
+                            sheet = sheet, 
+                            cols = 2:(ncol(list_allPath[[table]])-1),
+                            rows = 2:(nrow(list_allPath[[table]])+1),
+                            type = "expression",
+                            rule = "< 0", 
+                            style = downStyle)
+      conditionalFormatting(wb, 
+                            sheet = sheet, 
+                            cols = 2:(ncol(list_allPath[[table]])-1),
+                            rows = 2:(nrow(list_allPath[[table]])+1),
+                            type = "expression",
+                            rule = "> 0", 
+                            style = upStyle)
+    }
+    
+    
+  }
+  
+  
+  # save in the excel file
+  openxlsx::saveWorkbook(wb, file = file.path(outputDir, filename), overwrite = T)
+  
+}
+
+
+# get the Msig database
+list_Msig <- paste0("Mm.", c("H", paste0("c", c(2, 4:7))))
+
+# initialize the list for the summary tables
+list_allPath_MSig_D10 = NULL
+list_allPath_MSig_D60 = NULL
+
+# loop for all databases in Msig
+for(db in list_Msig){
+  
+  # print message 
+  print(paste0(date(), "; do the analysis for ", db))
+  
+  # initialize the matrix
+  # names(get("Mm.H"))
+  mat <- setMat(pathways = names(get(db)), fits = fits)
+  
+  # loop to update the matrix
+  for(name in names(fits)){
+    
+    # update the matrix
+    mat = update_matrix_GSEA(file = file.path(GSEA, name, paste0(name, "GSEA_Msig.xlsx")), 
+                             sheet = db, 
+                             mat = mat, 
+                             name = name, 
+                             NES = T)
+  }
+  
+  # remove the empty columns
+  mat = mat[, apply(mat, 2, any)]
+  
+  # separation between D10 and D60
+  mat_D10 <- mat[, grep(pattern = "D10", colnames(mat))]
+  mat_D60 <- mat[, grep(pattern = "D60", colnames(mat))]
+  
+  # save in the list
+  list_allPath_MSig_D10 = c(list_allPath_MSig_D10, list(mat_D10))
+  list_allPath_MSig_D60 = c(list_allPath_MSig_D60, list(mat_D60))
+  
+}
+
+# add the names for the list
+names(list_allPath_MSig_D10) = list_Msig
+names(list_allPath_MSig_D60) = list_Msig
+
+
+### do for the GO database --------------------------------------------------- 
+
+
+# get the GO database
+list_GO <- c("BP", "MF", "CC")
+
+
+# loop for all databases in GO
+for(db in list_GO){
+  
+  # print message 
+  print(paste0(date(), "; do the analysis for GO-", db))
+  
+  
+  # select the GO pathway
+  pathways <- filter(dt_GO_term, Ontology == db) %>% dplyr::select(Term)
+  pathways = as.vector(pathways$Term)
+  
+  # initialize the matrix
+  # names(get("Mm.H"))
+  mat <- setMat(pathways = pathways, fits = fits)
+  
+  # loop to update the matrix
+  for(name in names(fits)){
+    
+    # update the matrix
+    mat = update_matrix_GSEA(file = file.path(GSEA, name, paste0(name, "GSEA_GO.xlsx")), 
+                             sheet = db, 
+                             mat = mat, 
+                             name = name,
+                             NES = T)
+    
+  }
+  
+  # remove the empty columns
+  mat = mat[, apply(mat, 2, any)]
+  
+  # separation between D10 and D60
+  mat_D10 <- mat[, grep(pattern = "D10", colnames(mat))]
+  mat_D60 <- mat[, grep(pattern = "D60", colnames(mat))]
+  
+  # save in the list
+  list_allPath_MSig_D10 = c(list_allPath_MSig_D10, list(mat_D10))
+  list_allPath_MSig_D60 = c(list_allPath_MSig_D60, list(mat_D60))
+  
+  
+}
+
+# add the names for the list
+names(list_allPath_MSig_D10)[(length(names(list_allPath_MSig_D10))-2):length(names(list_allPath_MSig_D10))] = list_GO
+names(list_allPath_MSig_D60)[(length(names(list_allPath_MSig_D60))-2):length(names(list_allPath_MSig_D60))] = list_GO
+
+
+### do for the KEGG database --------------------------------------------------- 
+
+# print message 
+print(paste0(date(), "; do the analysis for KEGG"))
+
+# initialize the matrix
+# names(get("Mm.H"))
+mat <- setMat(pathways = list_KEGG_pathways, fits = fits)
+
+# loop to update the matrix
+for(name in names(fits)){
+  
+  # print the messae for the cluster
+  print(paste0(date(), ": do the analysis for ", name))
+  
+  # update the matrix
+  mat = update_matrix_GSEA(file = file.path(GSEA, name, paste0(name, "GSEA_KEGG.xlsx")), 
+                           sheet = db, 
+                           mat = mat, 
+                           name = name,
+                           NES = T)
+  
+}
+
+# remove the empty columns
+mat = mat[, apply(mat, 2, any)]
+
+# separation between D10 and D60
+mat_D10 <- mat[, grep(pattern = "D10", colnames(mat))]
+mat_D60 <- mat[, grep(pattern = "D60", colnames(mat))]
+
+# save in the list
+list_allPath_MSig_D10 = c(list_allPath_MSig_D10, list(mat_D10))
+list_allPath_MSig_D60 = c(list_allPath_MSig_D60, list(mat_D60))
+
+# add the names for the list
+names(list_allPath_MSig_D10)[length(names(list_allPath_MSig_D10))] = "KEGG"
+names(list_allPath_MSig_D60)[length(names(list_allPath_MSig_D60))] = "KEGG"
+
+# remove the pathways without results
+list_allPath_MSig_D10 <- lapply(list_allPath_MSig_D10, function(x)getMat2DT(x))
+list_allPath_MSig_D60 <- lapply(list_allPath_MSig_D60, function(x)getMat2DT(x))
+
+# save the tables in the excel files
+saveCustomExcel(list_allPath = list_allPath_MSig_D10, 
+                filename = "GSEA_v1_D10_comparison_pathways.xlsx",
+                outputDir = GSEA)
+
+saveCustomExcel(list_allPath = list_allPath_MSig_D60, 
+                filename = "GSEA_v1_D60_comparison_pathways.xlsx",
+                outputDir = GSEA)
+
+
+
+
+
+
+
+
+### do the figure 1L and 1P -----------------------------------------------------
+
+# create the function to save the heatmap for the pathways comparison
+saveHeatmapPathway <- function(list_pathway, day, dirPlot){
+  # create the data.frame based on matrix
+  dt_heatmap_path <- list_pathway
+  dt_heatmap_path = dt_heatmap_path[, -1]
+  dt_heatmap_path = dt_heatmap_path[, -ncol(dt_heatmap_path)]
+  dt_heatmap_path = stack(dt_heatmap_path)
+  dt_heatmap_path <- cbind(dt_heatmap_path, list_pathway$pathways)
+  
+  # change the colnames of the dataframe
+  colnames(dt_heatmap_path) = c("values", "cells", "pathway")
+  
+  # initialize the colours annd the dysregulations information
+  dt_heatmap_path$colour <- "white"
+  dt_heatmap_path$dysregulation = ""  
+  
+  # remove the days information
+  levels(dt_heatmap_path$cells) <- sapply(levels(dt_heatmap_path$cells), function(x) unlist(strsplit(x, split=".", fixed = T)[[1]][1]))
+  levels(dt_heatmap_path$cells) = sapply(levels(dt_heatmap_path$cells), function(x) update_AnnotationName(annot = x))
+  
+  # update the the colours annd the dysregulations information
+  dt_heatmap_path$colour[dt_heatmap_path$values > 0] = "darkred"
+  dt_heatmap_path$colour[dt_heatmap_path$values < 0] = "darkblue"
+  dt_heatmap_path$dysregulation[dt_heatmap_path$values < 0] = "Down"
+  dt_heatmap_path$dysregulation[dt_heatmap_path$values > 0] = "Up"
+  
+  # create heatmap with ggplot2
+  matplot <- ggplot(dt_heatmap_path, aes(x = cells , y = pathway, fill = dysregulation)) +
+    geom_tile() + theme_bw() +
+    theme(axis.text.x = element_text(size = 12, angle = 60, vjust = 0.5),
+          axis.text.y = element_text(size = 12),
+          axis.title = element_blank(), plot.background = element_rect(fill = "white")) +
+    scale_fill_manual(breaks = unique(dt_heatmap_path$dysregulation), values = unique(dt_heatmap_path$colour)) 
+  
+  
+  matplot
+  # save the figure in files
+  saveFigures(fileName = paste0("heatmap_pathway_comparison_", day), ggplot = matplot, 
+              dirPlot = dirPlot,
+              A4 = T)
+}
+
+
+# create the output directory for the pathways comparison
+out_PathComp <- create_dir(path = "Plot/PathwayComparison")
+
+# merge the hallmark and C2 databases
+list_pathway_D10_H <- read_xlsx(path = file.path(GSEA, "GSEA_v1_D10_comparison_pathways.xlsx"), sheet = 1)
+list_pathway_D10_C2 <- read_xlsx(path = file.path(GSEA, "GSEA_v1_D10_comparison_pathways.xlsx"), sheet = 2)
+list_pathway_D10 <- rbind(list_pathway_D10_H, list_pathway_D10_C2)
+
+# select the pathway in GMP_gran
+list_pathway_D10_GMP_gran <- list_pathway_D10 %>% filter(GMPgranulocytesprog.D10 != 0)
+
+# reorder according to the # clusters
+list_pathway_D10_GMP_gran <- list_pathway_D10_GMP_gran[sort.int(list_pathway_D10_GMP_gran$total, decreasing = T, index.return = T)$ix,]
+
+# selection of 10 pathways
+list_pathway_D10_GMP_gran_sel <- list_pathway_D10_GMP_gran[c(6, 18, 21, 28, 30, 49, 50, 60, 62, 69), ]
+
+# trunc too long pathway names
+list_pathway_D10_GMP_gran_sel$pathways = str_trunc(list_pathway_D10_GMP_gran_sel$pathways, 60)
+list_pathway_D10_GMP_gran_sel$pathways = gsub(pattern = "_", replacement = " ", list_pathway_D10_GMP_gran_sel$pathways)
+rownames(list_pathway_D10_GMP_gran_sel) = list_pathway_D10_GMP_gran_sel$pathways
+
+# remove clusters
+list_pathway_D10_GMP_gran_sel_rm <- list_pathway_D10_GMP_gran_sel[, !colnames(list_pathway_D10_GMP_gran_sel) %in% paste0(c("B", "TNK", "pDC", "MPPStemcell", "preproB"), ".D10")]
+
+# save the patways comparison in the heatmaps
+saveHeatmapPathway(list_pathway = list_pathway_D10_GMP_gran_sel_rm, day = "D10", dirPlot = out_PathComp) 
+
+
+
+# merge the hallmark and C2 databases
+list_pathway_D60_H <- read_xlsx(path = file.path(GSEA, "GSEA_v1_D60_comparison_pathways.xlsx"), sheet = 1)
+list_pathway_D60_C2 <- read_xlsx(path = file.path(GSEA, "GSEA_v1_D60_comparison_pathways.xlsx"), sheet = 2)
+list_pathway_D60 <- rbind(list_pathway_D60_H, list_pathway_D60_C2)
+
+# select the pathway in GMP_gran
+list_pathway_D60_GMP_gran <- list_pathway_D60 %>% filter(GMPgranulocytesprog.D60 != 0)
+
+# reorder according to the # clusters
+list_pathway_D60_GMP_gran <- list_pathway_D60_GMP_gran[sort.int(list_pathway_D60_GMP_gran$total, decreasing = T, index.return = T)$ix,]
+
+# selection of 10 pathways
+list_pathway_D60_GMP_gran_sel <- list_pathway_D60_GMP_gran[c(21, 35, 40, 41, 54:56, 70, 78, 93), ]
+list_pathway_D60_GMP_gran_sel$pathways = gsub(pattern = "_", replacement = " ", list_pathway_D60_GMP_gran_sel$pathways)
+rownames(list_pathway_D60_GMP_gran_sel) = list_pathway_D60_GMP_gran_sel$pathways
+
+# remove clusters
+list_pathway_D60_GMP_gran_sel_rm <- list_pathway_D60_GMP_gran_sel[, !colnames(list_pathway_D60_GMP_gran_sel) %in% paste0(c("B", "TNK", "pDC", "MPPStemcell", "preproB"), ".D60")]
+
+# save the patways comparison in the heatmaps
+saveHeatmapPathway(list_pathway = list_pathway_D60_GMP_gran_sel_rm, day = "D60", dirPlot = out_PathComp) 
