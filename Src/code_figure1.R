@@ -1158,6 +1158,9 @@ saveFigures("manual_annotation_finalAnnotation_viridis", ggplot = dotplot,
 
 # Suppl. figure 1R -----------------------------------------------------
 
+# create the output directory for the Venn diagram
+out_UMAP <- create_dir(path = file.path(out_finalFigure, "SupplFig1R"))
+
 # update the sce with group after merging the 
 sce.seurat$group_fig2N = sce.seurat$Mouse
 
@@ -1176,8 +1179,71 @@ for(gene in c("MLL-AF9", "Meis1", "Hoxa9")){
                            reduction = "UMAP",order = TRUE, num_columns = 1) & NoAxes()# ,ncol = 2
   
   
-  saveFigures(fileName = paste0(gene, "_UMAP_perGenotype"), ggplot = pt2, dirPlot = file.path(out_finalFigure, "SupplFig1R"),
+  saveFigures(fileName = paste0(gene, "_UMAP_perGenotype"), ggplot = pt2, dirPlot = out_UMAP,
               width = 400, height = 600)
+  
+}
+
+
+
+# Suppl. figure 1S and 1T -----------------------------------------------------
+
+
+# create the output directory for the Venn diagram
+out_Scatterplot_D <- create_dir(path = file.path(out_finalFigure, "SupplFig1S_1T"))
+
+# get the annotation name
+annot_name_D10 <- unique(gsub(pattern = "\\.D10", replacement = "", names(fits)[grepl(pattern = "D10", names(fits))]))
+annot_name_D60 <- unique(gsub(pattern = "\\.D60", replacement = "", names(fits)[grepl(pattern = "D60", names(fits))]))
+annot_name_comp <- intersect(annot_name_D10, annot_name_D60)
+
+# create the master list
+master_list_Gene_volc <- c("Hoxa9", "Meis1", "Pbx3", "Myc")
+
+# create the scatterplot
+for(annot in annot_name_comp){
+  
+  # print messaege
+  print(paste0(date(), ": do the scatterplot for ", annot))
+  
+  # create the data.frame
+  tmp_D10 <- as.data.frame(topTags(fits[[paste0(annot, ".D10")]], n = nrow(fits[[paste0(annot, ".D10")]])))
+  tmp_D60 <- as.data.frame(topTags(fits[[paste0(annot, ".D60")]], n = nrow(fits[[paste0(annot, ".D60")]])))
+  
+  # merge the data.frame
+  tmp_merge <- merge(x = tmp_D10, y = tmp_D60, by = "SYMBOL", suffixes = c("_D10", "_D60"))
+  
+  # get the colors
+  colors <- rep("n.s", nrow(tmp_merge))
+  colors[(tmp_merge$FDR_D10 < 0.1) & (tmp_merge$FDR_D60 < 0.1)] = "Days 10 & 60"
+  colors[(tmp_merge$FDR_D10 < 0.1) & (colors != "Days 10 & 60")] = "Day 10"
+  colors[(tmp_merge$FDR_D60 < 0.1) & (colors != "Days 10 & 60")] = "Day 60"
+  
+  # add the colors information
+  tmp_merge$colors = colors
+  
+  # update the annotation name
+  annot_name <- update_AnnotationName(annot = annot)
+  
+  # create the scatterplot
+  scatterplot <- ggplot(data = tmp_merge, aes(x = logFC_D10, y = logFC_D60)) + 
+    geom_point(aes(color = colors, alpha = 70, size = 2), shape = 19) + # shape= 20, fill = colors, 
+    theme_classic() + labs(x = "Day 10 (log2 FC)", y = "Day 60 (log2 FC)") +
+    scale_color_manual(values = c("n.s" = "gray80", "Days 10 & 60" = "goldenrod",
+                                  "Day 10" = "orchid3", "Day 60" = "lightseagreen")) + 
+    ggtitle(annot_name) + geom_abline(intercept = 0) +
+    theme(legend.position = "top",
+          plot.title = element_text(hjust = 0.5, size = 30),
+          axis.title = element_text(size =  22, color = "black"),
+          axis.text = element_text(size = 20, color = "black"),
+          legend.title = element_blank(),
+          legend.text = element_text(size = 20)) + 
+    guides(alpha = "none", size = "none", color = guide_legend(override.aes = list(size = 4))) +
+    geom_text_repel(data=subset(tmp_merge[tmp_merge$SYMBOL %in% master_list_Gene_volc,]), color="black", aes(label=SYMBOL), size =8) #,min.segment.length = Inf)
+  
+  #  save the figure in files
+  saveFigures(fileName = paste0("scatterplot_comp_D10-D60_", annot), 
+              ggplot = scatterplot, dirPlot = out_Scatterplot_D, width = 600)
   
 }
 
