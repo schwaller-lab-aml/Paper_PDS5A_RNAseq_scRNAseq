@@ -1,4 +1,4 @@
-##### command lines to create the figure 1E
+##### command lines to create the figure 1 and Suppl. Figure 1
 # done by Jonathan Seguin, group of Prof. Schwaller, DBM, UKBB, Basel, Switzerland
 # email: jonathan.seguin@unibas.ch, seguin.jonathan@gmail.com
 # Thu Feb 15 13:56:41 2024
@@ -23,8 +23,8 @@ library(UpSetR)
 library(KEGGREST)
 library(openxlsx)
 library(readxl)
-
-
+library(Seurat)
+library(viridis)
 
 
 ## load the functions -----------------------------------------------------
@@ -41,8 +41,6 @@ update_AnnotationName <- function(annot){
     annot_name = gsub(pattern = "MPPStemcell", replacement = "HSC/MPP", annot_name)
     annot_name = gsub(pattern = "TNK", replacement = "T/NK", annot_name)
     annot_name = gsub(pattern = "preproB", replacement = "pre-/proB", annot_name)
-    
-    
   }
   
   return(annot_name)  
@@ -76,7 +74,7 @@ fontsize <- theme(axis.text=element_text(size=12),
                   legend.key.size = unit(0.2, 'lines'))
 
 # create the output directory for the plot
-out_finalFigure <- create_dir("Plot/")
+out_finalFigure <- create_dir("Plot")
 
 
 # prepare the datas -----------------------------------------------------
@@ -85,7 +83,6 @@ out_finalFigure <- create_dir("Plot/")
 sce_old <- readRDS(file = "Rds/sce_iSEE_withTSNE_Outofmemory.rds")
 sce <- readRDS(file = "Rds/sce_withTSNE_29092023.rds")
 fits <- readRDS(file = "Rds/edgeR_fits_annotations_allcomp.rds")
-
 
 
 # figure 1E -----------------------------------------------------
@@ -103,8 +100,8 @@ sce$Group <- paste(sce$Mouse, sce$Day, sce$Type, sce$Batch, sep = "_")
 sce$final_annotation = gsub(pattern = "^granu", replacement = "Gran-", sce$final_annotation)
 sce$final_annotation = gsub(pattern = "^mono", replacement = "Mono-", sce$final_annotation)
 sce$final_annotation = gsub(pattern = "preproB", replacement = "Pre/proB", sce$final_annotation)
-sce$final_annotation = gsub(pattern = "GMPgranulocytesprog", replacement = "GMP Gran-restr.", sce$final_annotation)
-sce$final_annotation = gsub(pattern = "GMPmonocytesprog", replacement = "GMP Mono-restr.", sce$final_annotation)
+sce$final_annotation = gsub(pattern = "GMPgranulocytesprog", replacement = "GMP-Gran", sce$final_annotation)
+sce$final_annotation = gsub(pattern = "GMPmonocytesprog", replacement = "GMP-Mono", sce$final_annotation)
 sce$final_annotation = gsub(pattern = "MPPStemcell", replacement = "MPP/HSC", sce$final_annotation)
 sce$final_annotation = gsub(pattern = "TNK", replacement = "T/NK", sce$final_annotation)
 
@@ -114,7 +111,7 @@ sce$Mouse[sce$Mouse == "MF9"] = "KMT2A-MLLT3"
 # create the plot
 plot <- plotReducedDim(sce, dimred="UMAP", colour_by="final_annotation", point_size = 1) +  fontsize + 
   scale_color_manual(name = "cell annotation",values=myPalette2[1:length(unique(sce$final_annotation))])
-saveFigures(fileName = "figure_1E", ggplot = plot, dirPlot = out_finalFigure)
+saveFigures(fileName = "figure_1E", ggplot = plot, dirPlot = file.path(out_finalFigure, "Fig1E"))
 
 
 # figure 1F -----------------------------------------------------
@@ -126,12 +123,7 @@ saveFigures(fileName = "figure_1E", ggplot = plot, dirPlot = out_finalFigure)
 # see with Menghan
 
 
-
-
 # figure 1H -----------------------------------------------------
-# see with Menghan
-# --> final_figure_Fede_paper.R, line 2854
-
 
 # create the GSEAresult object from fgsea result 
 # adapted from DOSE:::GSEA_fgsea function
@@ -513,7 +505,7 @@ for(name in names(fits)[grep(pattern = "D60", names(fits))]){
 }
 
 # create the output directory
-dir_volcanoplot <- create_dir(path = "Plot/Volcanoplot")
+dir_volcanoplot <- create_dir(path = file.path(out_finalFigure, "Volcanoplot"))
 
 # create the volcanoplots
 for(name in names(fits)[grep(pattern = "D60", names(fits))]){
@@ -615,11 +607,12 @@ for(name in names(fits)[grep(pattern = "D10", names(fits))]){
 }
 
 
+
 # figure 1K and O -----------------------------------------------------
 
 
 # create the output directory
-dir_upset <- create_dir(path = file.path(out_finalFigure, "Upset_plot"))
+dir_upset <- create_dir(path = file.path(out_finalFigure, "Fig1K_1O"))
 
 # create the list to save the tables
 list_dt <- NULL
@@ -706,7 +699,7 @@ mart <- biomaRt::useMart(biomart = "ENSEMBL_MART_ENSEMBL",
                          dataset = "mmusculus_gene_ensembl")
 
 # create the directory for the pathway analysis plots
-GSEA <- create_dir(path = "Output/Pathway")
+GSEA <- create_dir(path = file.path(out_finalFigure, "Fig1L_1P"))
 
 # create the pathway analysis
 for(name in names(fits)){ # to update here 
@@ -1003,11 +996,6 @@ saveCustomExcel(list_allPath = list_allPath_MSig_D60,
 
 
 
-
-
-
-
-
 ### do the figure 1L and 1P -----------------------------------------------------
 
 # create the function to save the heatmap for the pathways comparison
@@ -1082,7 +1070,6 @@ list_pathway_D10_GMP_gran_sel_rm <- list_pathway_D10_GMP_gran_sel[, !colnames(li
 saveHeatmapPathway(list_pathway = list_pathway_D10_GMP_gran_sel_rm, day = "D10", dirPlot = out_PathComp) 
 
 
-
 # merge the hallmark and C2 databases
 list_pathway_D60_H <- read_xlsx(path = file.path(GSEA, "GSEA_v1_D60_comparison_pathways.xlsx"), sheet = 1)
 list_pathway_D60_C2 <- read_xlsx(path = file.path(GSEA, "GSEA_v1_D60_comparison_pathways.xlsx"), sheet = 2)
@@ -1104,3 +1091,62 @@ list_pathway_D60_GMP_gran_sel_rm <- list_pathway_D60_GMP_gran_sel[, !colnames(li
 
 # save the patways comparison in the heatmaps
 saveHeatmapPathway(list_pathway = list_pathway_D60_GMP_gran_sel_rm, day = "D60", dirPlot = out_PathComp) 
+
+
+
+# Suppl. figure 1K -----------------------------------------------------
+
+# get the list of genes
+mm_genes_v2 <- c("Irf8", "Klf4" , "Irf5", "Csf1r", "Cx3cr1", "Ly6c2", "Cxcr4", 
+                 "Fcgr3", "Fcgr2b", "Cd48", "Bsg", "Sell",  "Bst2", "Ifnar1", "Flt3", "Itgax", 
+                 "Siglech",  "Clec10a", "Cd34", "Kit", "Il3ra", "Casp3",  
+                 "Ly6a", "Zfp120", "Itga2b", "Gata2", "Mpo", "Car1", 
+                 "Ctsg", "Elane", "Prss57", "Cd81", "Cd63", "Ly6g",  "Cxcr2", 
+                 "Itgam", "Hdc", "Ncf1", "Pglyrp1", "Ebf1","Cd19",
+                 "Vpreb1", "Igll1", "Cd79a", "Ighd", "Cd2", "Klrb1c", "Cd3e", "Trbc1",
+                 "Klrk1") # for DC: "Il7r", "Cd74"
+
+# convert as Seurat object
+sce.seurat <- as.Seurat(sce)
+
+# provide identity to display
+Idents(sce.seurat) <- sce$final_annotation
+
+# create the dotplot
+dotplot <- DotPlot(object = sce.seurat, features = mm_genes_v2, cols = c("lightgrey", "red"))  + RotatedAxis()
+
+# update the size of the dotplot
+dotplot = dotplot + theme(axis.text.x = element_text(size = 8, angle = 90, vjust = 0.5)) 
+
+# update the annotations
+dotplot$data$id = gsub(pattern = "MPP/HSC", replacement = "HSC/MPP", dotplot$data$id)
+
+# extract the data
+dt <- dotplot$data
+dt$id <- ordered(dt$id, levels = c("pDC",
+                                   "Mono-2",
+                                   "Mono-1" ,
+                                   "GMP-Mono",
+                                   "HSC/MPP",
+                                   "GMP-Gran",
+                                   "Gran-1", 
+                                   "Gran-2", 
+                                   "Gran-3",
+                                   "Gran-4",
+                                   "Gran-5",
+                                   "Pre/proB", "B", "T/NK"))
+
+# save in the dotplot
+dotplot$data = dt
+
+# remove the axes titles
+dotplot <- dotplot + scale_color_viridis() +
+  theme(axis.title = element_blank(), axis.text.x = element_text(face = "italic"))
+
+
+# save the plot
+saveFigures("manual_annotation_finalAnnotation_viridis", ggplot = dotplot, 
+            dirPlot = file.path(out_finalFigure, "SupplFig1K"), A4 = T)
+
+
+
