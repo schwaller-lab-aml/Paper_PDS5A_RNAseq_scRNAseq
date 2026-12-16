@@ -25,6 +25,7 @@ library(openxlsx)
 library(readxl)
 library(Seurat)
 library(viridis)
+library(scCustomize)
 
 
 ## load the functions -----------------------------------------------------
@@ -116,11 +117,12 @@ saveFigures(fileName = "figure_1E", ggplot = plot, dirPlot = file.path(out_final
 
 # figure 1F -----------------------------------------------------
 # see with Menghan
-
+# file name percent_Celltype_MouseDay_mergeControl_heatmap.pdf
 
 
 # figure 1G et suppl. figure 1L -----------------------------------------------------
 # see with Menghan
+# file name percent_Celltype_MouseDay_mergeControl_boxplotAll_rmTechRep_v2.pdf
 
 
 # figure 1H -----------------------------------------------------
@@ -1149,4 +1151,33 @@ saveFigures("manual_annotation_finalAnnotation_viridis", ggplot = dotplot,
             dirPlot = file.path(out_finalFigure, "SupplFig1K"), A4 = T)
 
 
+# Suppl. figure 1M -----------------------------------------------------
+# see with Menghan
+# files name LSCmodule_violinPlot_separateDay_sec1.pdf & LSCmodule_violinPlot_separateDay_sec3.pdf
+
+
+# Suppl. figure 1R -----------------------------------------------------
+
+# update the sce with group after merging the 
+sce.seurat$group_fig2N = sce.seurat$Mouse
+
+# get the color palette 
+my.col=viridis(10, option="magma")
+#"#000004FF" "#180F3EFF" "#451077FF" "#721F81FF" "#9F2F7FFF" "#CD4071FF" "#F1605DFF" "#FD9567FF" "#FEC98DFF" "#FCFDBFFF"
+
+for(gene in c("MLL-AF9", "Meis1", "Hoxa9")){
+  
+  # get the feature plot
+  pt2=FeaturePlot_scCustom(sce.seurat, features = gene, #
+                           split.by = "group_fig2N",
+                           na_color = "lightgray",
+                           na_cutoff=0,
+                           colors_use = my.col,
+                           reduction = "UMAP",order = TRUE, num_columns = 1) & NoAxes()# ,ncol = 2
+  
+  
+  saveFigures(fileName = paste0(gene, "_UMAP_perGenotype"), ggplot = pt2, dirPlot = file.path(out_finalFigure, "SupplFig1R"),
+              width = 400, height = 600)
+  
+}
 
